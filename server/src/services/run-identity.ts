@@ -15,6 +15,7 @@ import { notifyChatRunMilestones } from "./chat-run-milestone-notifications.js";
 import { boundRunIssueId, boundRunIssueIdSql, runTaskContextColumn } from "./run-task-binding.js";
 import { isUuidLike } from "@paperclipai/shared";
 import { queuedCommentIdsFromRunContext, queuedCommentIdsFromWakePayload } from "./issue-queued-comment-queue.js";
+import { queuedInteractionId, readQueuedInteractionResponse } from "./queued-interaction-response.js";
 
 /** Resolve an explicit click from persisted receipts, never caller context or message authors. */
 export async function explicitOperatorRunIdentity(
@@ -48,8 +49,15 @@ export async function explicitOperatorRunIdentity(
   const actorId = marker && typeof marker === "object" && "actorId" in marker ? marker.actorId : null;
   const ids = queuedCommentIdsFromWakePayload(receipt?.payload);
   const deliveredIds = queuedCommentIdsFromRunContext(run.contextSnapshot);
-  if (typeof actorId !== "string" || !actorId || !ids.length ||
-      receipt?.payload?.issueId !== run.contextSnapshot?.issueId ||
+  const issueId = run.contextSnapshot?.issueId;
+  // A resolved card is delivered by its interaction, not by comment ids; the
+  // run must carry that same interaction and the card must still be resolved.
+  const interactionId = !ids.length && receipt ? queuedInteractionId(receipt.payload) : null;
+  const deliveredInteraction = Boolean(interactionId && typeof issueId === "string" &&
+    run.contextSnapshot?.interactionId === interactionId &&
+    await readQueuedInteractionResponse(executor as Db, run.companyId, issueId, receipt!.payload));
+  if (typeof actorId !== "string" || !actorId || (!ids.length && !deliveredInteraction) ||
+      receipt?.payload?.issueId !== issueId ||
       !ids.every(id => deliveredIds.includes(id)) ||
       request.requestedByActorType !== "user" || request.requestedByActorId !== actorId) {
     throw forbidden("Queued-message interrupt authority is unavailable");

@@ -100,6 +100,24 @@ const support = externalDatabaseUrl ? { supported: true } : await getEmbeddedPos
     expect(retried.responsibleUserId).toBe("operator");
   });
 
+  it.each(["valid", "other-interaction", "unresolved"])("checks a resolved card's interrupt authority by its interaction (%s)", async (fault) => {
+    const input = await seedInterrupt();
+    const interactionId = randomUUID();
+    await db.insert(issueThreadInteractions).values({ id: interactionId, companyId: input.companyId,
+      issueId: input.issueId, kind: "request_confirmation", payload: { prompt: "Continue?" } as never,
+      status: fault === "unresolved" ? "pending" : "accepted", resolvedByUserId: "operator", resolvedAt: new Date(),
+    });
+    const [receipt] = await db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.id, input.queueId));
+    await db.update(agentWakeupRequests).set({ payload: { issueId: input.issueId, mutation: "interaction",
+      interactionId, interactionStatus: "accepted", queuedCommentInterrupt: receipt.payload!.queuedCommentInterrupt } })
+      .where(eq(agentWakeupRequests.id, input.queueId));
+    await db.update(heartbeatRuns).set({ contextSnapshot: { ...input.contextSnapshot,
+      interactionId: fault === "other-interaction" ? randomUUID() : interactionId } }).where(eq(heartbeatRuns.id, input.runId));
+    const init = initializeRunIdentity(db, { ...input, responsibleUserId: "A", cause: "dispatch" });
+    if (fault === "valid") await expect(init).resolves.toMatchObject({ responsibleUserId: "operator", cause: "queued_comment_interrupt" });
+    else await expect(init).rejects.toThrow("interrupt authority");
+  });
+
   it.each(["malformed", "missing", "unconsumed", "other-run", "other-task", "other-agent", "other-actor", "other-message"])(
     "rejects %s interrupt authority before creating any execution identity", async (fault) => {
       const input = await seedInterrupt();
