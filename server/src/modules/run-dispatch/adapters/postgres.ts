@@ -4,6 +4,7 @@ import { hasRequiredWorkspaceRecovery } from "../../../services/workspace-restor
 import { readNativeWorkspaceSyncReference } from "../../../services/native-runtime/native-workspace-sync.js";
 import { isPreDispatchExecutionWaitVerified } from "../../../services/pre-dispatch-execution-wait.js";
 import { isUserCommentContinuationReason } from "../../../services/explicit-native-continuation.js";
+import { recordNeverLaunchedProcessStop } from "../../../services/native-local-process-stop.js";
 import { queuedCommentIdsFromRunContext, withQueuedCommentIdsInWakePayload } from "../../../services/issue-queued-comment-queue.js";
 import { notifyExternalAgentSettlement } from "../../external-agents/index.js";
 import { notifyUnsafeWorkspaceExportRecovery } from "../../../services/unsafe-workspace-export-notifications.js";
@@ -760,6 +761,9 @@ export function createPostgresRunDispatchAdapter(
       )
       .returning();
     if (!row) return { applied: false };
+    // A scheduled retry never launched a provider; leave a stop receipt so a
+    // later retry/message on this issue is not held on process_identity_missing.
+    await recordNeverLaunchedProcessStop(tx, row, input.errorCode);
 
     if (row.wakeupRequestId) {
       await tx
@@ -1063,6 +1067,7 @@ export function createPostgresRunDispatchAdapter(
       // `expectedStatus`: the caller's staleness decision lost the race, so
       // this write must not overwrite whatever status won it.
       if (!row) return { outcome: "lost_race" };
+      if (expectedStatus === "queued" && !row.startedAt) await recordNeverLaunchedProcessStop(tx, row, decision.errorCode);
 
       const deferredWakeRequestId = expectedStatus === "queued" && decision.errorCode === "execution_reconciliation_required"
         ? await deferUnstartedUserComment(tx, row, issueId, now) : null;

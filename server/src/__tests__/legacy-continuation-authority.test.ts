@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { agents, agentWakeupRequests, companies, createDb, heartbeatRuns, issueComments, issueRecoveryActions, issueThreadInteractions, issues } from "@paperclipai/db";
 import { heartbeatService } from "../services/heartbeat.js";
 import { recoveryService } from "../services/recovery/service.js";
+import { hasNativeLocalProcessStop } from "../services/native-local-process-stop.js";
 import { startEmbeddedPostgresTestDatabase } from "./helpers/embedded-postgres.js";
 
 describe("legacy continuation persisted authority", () => {
@@ -153,6 +154,8 @@ describe("legacy continuation persisted authority", () => {
     await db.update(heartbeatRuns).set({ contextSnapshot: context }).where(eq(heartbeatRuns.id, second.id));
     expect((await heartbeatService(db).promoteDueScheduledRetries(new Date(second.scheduledRetryAt!.getTime() + 1))).runIds).not.toContain(second.id);
     expect((await f.runs()).find(r => r.id === second.id)).toMatchObject({ status: "cancelled", errorCode: "issue_disposition_repair_superseded" });
+    // A never-launched retry counts as stopped, or the next retry waits on process_identity_missing.
+    expect(await hasNativeLocalProcessStop(db, f.companyId, second.id)).toBe(true);
   });
 
   it("persists the source identity while the second repair waits to dispatch", async () => {

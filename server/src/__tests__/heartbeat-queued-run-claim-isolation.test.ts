@@ -14,6 +14,7 @@ import {
   startEmbeddedPostgresTestDatabase,
 } from "./helpers/embedded-postgres.js";
 import { heartbeatService } from "../services/heartbeat.ts";
+import { hasNativeLocalProcessStop } from "../services/native-local-process-stop.ts";
 import { runningProcesses } from "../adapters/index.ts";
 
 const mockAdapterExecute = vi.hoisted(() =>
@@ -195,6 +196,8 @@ describeEmbeddedPostgres("heartbeat queued-run claim isolation", () => {
       .where(sql`${agentWakeupRequests.id} = ${wakeupRequestId}`)
       .then((rows) => rows[0] ?? null);
     expect(wakeup).toMatchObject({ status: "cancelled" });
+    // Never dispatched: the next message on the issue must not wait on process_identity_missing.
+    expect(await hasNativeLocalProcessStop(db, companyId, runId)).toBe(true);
 
     // Recovery runs again on the next cycle and on every restart. The run must
     // stay settled instead of failing the claim loop again.
