@@ -421,6 +421,9 @@ async function promoteDeferredWake(
   delete promotedPayload["queuedCommentInterrupt"];
 
   const promotedContextSeed: Record<string, unknown> = { ...workingCandidate.deferredContextSeed };
+  // Wakes deferred without a saved wake context (e.g. a task retry held on
+  // execution recovery) must still run bound to the issue they were queued on.
+  if (!readNonEmptyString(promotedContextSeed.issueId)) promotedContextSeed.issueId = currentIssue.id;
   if (pauseHold.activePauseHold) {
     promotedContextSeed.treeHoldInteraction = true;
     promotedContextSeed.activeTreeHold = {

@@ -228,6 +228,19 @@ describe("releaseIssueExecution", () => {
     }));
   });
 
+  it("binds a promoted wake without saved context (task retry) to its issue", async () => {
+    const queue = [wakeCandidate({ reason: "task_retry", deferredContextSeed: {} })];
+    const transaction = createFakeTransaction({ findNextDeferredWake: vi.fn(async () => queue.shift() ?? null) });
+    const release = createReleaseIssueExecution({
+      issueLock: createFakeIssueLock(createFakeHost(), transaction, { ...ISSUE, assigneeAgentId: AGENT.id }),
+      recovery: createFakeRecovery(),
+    });
+    expect((await release({ companyId: RUN.companyId, runId: RUN.id, now: new Date() })).outcome.kind).toBe("promoted");
+    expect(transaction.finalizePromotedWake).toHaveBeenCalledWith(expect.objectContaining({
+      contextSnapshot: expect.objectContaining({ issueId: ISSUE.id }),
+    }));
+  });
+
   it("preserves the former owner's queue for handoff adoption while draining the new owner's wake", async () => {
     const stale = wakeCandidate({ agentId: RUN.agentId, queuedCommentIds: ["saved-user-direction"] });
     const current = wakeCandidate({ id: "wake-new-owner", agentId: "new-agent" });
